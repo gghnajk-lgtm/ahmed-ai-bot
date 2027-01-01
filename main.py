@@ -1,5 +1,6 @@
 
 import asyncio
+import glob
 import logging
 import os
 import re
@@ -20,14 +21,30 @@ TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 URL = ("https://generativelanguage.googleapis.com/v1beta/"
        "models/gemini-flash-lite-latest:generateContent")
-WELCOME = "أهلاً، أنا سيلي، مطوّر عشان خدمتك من خلال أحمد.\nحساب المطور: @Z_i_P8"
-SYSTEM = """اسمك سيلي، ومطورك أحمد، وحسابه على تيليجرام @Z_i_P8.
-لو حد سأل عن المطور أو حسابه، اديله الحساب ده.
+BASE = os.path.dirname(os.path.abspath(__file__))
+WELCOME = """✦━━━━━━━━━━━━━━✦
+        👑 𝗦𝗜𝗟𝗜 𝗔𝗜 👑
+✦━━━━━━━━━━━━━━✦
+
+أهلاً بك 🌟
+أنا سيلي، مساعدك الذكي، صُممت لخدمتك من خلال أحمد.
+
+💎 أقدر أقدملك:
+🎧 الأغاني
+🎬 روابط الفيديوهات
+🖼 الصور
+🧠 إجابات لأسئلتك
+
+اطلب وأنا في خدمتك ✨
+👨‍💻 المطور: أحمد @Z_i_P8"""
+SYSTEM = """اسمك سيلي، ومطورك أحمد، ويوزره @Z_i_P8.
+أسلوبك فخم وراقي ومحترم، بعبارات زي "بكل سرور" و"تحت أمرك"، ومعاه رموز قليلة زي ✨ 👑 💎. خليك مختصر.
+لو حد سأل عن المطور، قول: أحمد @Z_i_P8.
 لو المستخدم طالب يسمع أو يشوف حاجة (أغنية أو فيديو أو صورة)، بأي صيغة أو لهجة أو غلط إملائي، رد بسطر واحد فقط:
 AUDIO: اسم الأغنية والمغني
 VIDEO: وصف الفيديو أو رابطه
 IMAGE: short English image search query
-من غير أي كلام زيادة، حتى لو رديت قبل كده بطريقة تانية.
+من غير أي كلام أو رموز زيادة، حتى لو رديت قبل كده بطريقة تانية.
 في أي طلب تاني نفذه بالكتابة، وماتقولش إنك عملت حاجة ماتقدرش تعملها."""
 COMMAND = re.compile(r"(AUDIO|VIDEO|IMAGE):\s*(.+)")
 MAX_SIZE = 49 * 1024 * 1024  # حد تيليجرام للبوتات
@@ -79,21 +96,22 @@ def download(query, folder):
 
 
 async def send_media(update, query, kind):
-    await update.message.reply_text("ثواني، بجيبهالك...")
+    await update.message.reply_text("⏳ بكل سرور، جاري تجهيز طلبك... ✨")
     is_link = query.startswith("http")
     if kind == "VIDEO" and not is_link:
         title, link = await asyncio.to_thread(find_video, query)
-        await update.message.reply_text(title + "\n" + link)
+        await update.message.reply_text("🎬 " + title + "\n\n" + link)
         return
     with tempfile.TemporaryDirectory() as folder:
         path, title = await asyncio.to_thread(download, query, folder)
         with open(path, "rb") as file:
             if kind == "AUDIO":
                 await update.message.reply_audio(
-                    file, title=title, write_timeout=120)
+                    file, title=title,
+                    caption="🎧 تفضل، استمتع 👑", write_timeout=120)
             else:
                 await update.message.reply_video(
-                    file, caption=title[:1000], write_timeout=120)
+                    file, caption="🎬 " + title[:1000], write_timeout=120)
 
 
 async def send_image(update, query):
@@ -111,16 +129,23 @@ async def send_image(update, query):
                 image.raise_for_status()
                 await update.message.reply_photo(
                     image.content,
-                    caption=(item.get("attribution") or "")[:1000])
+                    caption=("🖼 تفضل ✨\n" +
+                             (item.get("attribution") or ""))[:1000])
                 return
             except Exception as e:
                 logging.warning("Image failed: %r", e)
-    await update.message.reply_text("ملقتش صورة، جرّب وصف تاني.")
+    await update.message.reply_text("💎 عذراً، ملقتش صورة مناسبة. جرّب وصف تاني.")
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     await update.message.reply_text(WELCOME)
+    for path in sorted(glob.glob(os.path.join(BASE, "welcome*"))):
+        try:
+            with open(path, "rb") as photo:
+                await update.message.reply_photo(photo)
+        except Exception as e:
+            logging.warning("Welcome photo failed: %r", e)
 
 
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -146,7 +171,7 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(answer[i:i + 4000])
     except Exception as e:
         logging.error("Error: %r", e)
-        await update.message.reply_text("حصل خطأ، جرّب تاني.")
+        await update.message.reply_text("⚠️ أعتذر منك، حصل خطأ. جرّب مرة تانية 🙏")
 
 
 def main():
