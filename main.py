@@ -14,12 +14,13 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 URL = ("https://generativelanguage.googleapis.com/v1beta/"
-       "models/gemini-flash-latest:generateContent")
+       "models/gemini-flash-lite-latest:generateContent")
+SYSTEM = "اسمك سيلي، ومطورك أحمد."
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
-    await update.message.reply_text("هلا! أنا بوت ذكاء اصطناعي، اسألني أي شي.")
+    await update.message.reply_text("أهلاً، أنا سيلي، مطوري أحمد.")
 
 
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -29,11 +30,14 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
     await update.message.chat.send_action("typing")
     try:
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=90) as client:
             r = await client.post(
                 URL,
                 headers={"x-goog-api-key": GEMINI_API_KEY},
-                json={"contents": history},
+                json={
+                    "systemInstruction": {"parts": [{"text": SYSTEM}]},
+                    "contents": history,
+                },
             )
             r.raise_for_status()
         parts = r.json()["candidates"][0]["content"]["parts"]
@@ -41,8 +45,8 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not answer:
             raise ValueError("empty answer")
     except Exception as e:
-        logging.error("Gemini error: %s", e)
-        await update.message.reply_text("صار خطأ، جرّب مرة ثانية.")
+        logging.error("Gemini error: %r", e)
+        await update.message.reply_text("حصل خطأ، جرّب تاني.")
         return
 
     history.append({"role": "model", "parts": [{"text": answer}]})
@@ -52,12 +56,4 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
-    app = Application.builder().token(TELEGRAM_TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
-    print("Bot is running")
-    app.run_polling()
-
-
-if __name__ == "__main__":
-    main()
+    app = Application.builder().token(TELEGRAM_TO
