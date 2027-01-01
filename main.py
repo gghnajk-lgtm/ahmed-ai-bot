@@ -30,7 +30,7 @@ MAX_SIZE = 49 * 1024 * 1024  # حد تيليجرام للبوتات
 REQUEST = re.compile(
     r"^\s*(?:(?:ممكن|لو سمحت|يا سيلي)\s+)*"
     r"(?:(?:هات|جيب|ابعت|اعمل|وريني|شغل|عايز|عاوز|اريد|أريد)(?:\s?ل[يى])?\s+)?"
-    r"([أا]غني\w*|[أا]غاني|فيديو|صور[ةهت]?)\s+(.+)",
+    r"([أا]غني\w*|[أا]غاني|[فڤ]ي?ديو|صور[ةهت]?)\s+(.+)",
     re.DOTALL,
 )
 
@@ -53,6 +53,14 @@ async def ask_gemini(contents):
     return answer
 
 
+def find_video(query):
+    options = {"quiet": True, "extract_flat": True}
+    with yt_dlp.YoutubeDL(options) as ydl:
+        info = ydl.extract_info("ytsearch1:" + query, download=False)
+    video = info["entries"][0]
+    return video.get("title", query), video["url"]
+
+
 def download(query, kind, folder):
     options = {
         "outtmpl": os.path.join(folder, "%(id)s.%(ext)s"),
@@ -64,8 +72,8 @@ def download(query, kind, folder):
         source = "scsearch1:"  # ساوند كلاود
         options["format"] = "bestaudio[ext=mp3]/bestaudio[ext=m4a]/bestaudio"
     else:
-        source = "ytsearch1:"  # يوتيوب
-        options["format"] = "18/best[ext=mp4][height<=480]/best[height<=480]"
+        source = ""  # رابط فيديو مباشر
+        options["format"] = "best[ext=mp4][height<=480]/best"
     if query.startswith("http"):
         source = ""
     with yt_dlp.YoutubeDL(options) as ydl:
@@ -80,6 +88,10 @@ def download(query, kind, folder):
 
 async def send_media(update, query, kind):
     await update.message.reply_text("ثواني، بجيبهالك...")
+    if kind == "video" and not query.startswith("http"):
+        title, link = await asyncio.to_thread(find_video, query)
+        await update.message.reply_text(title + "\n" + link)
+        return
     with tempfile.TemporaryDirectory() as folder:
         path, title = await asyncio.to_thread(download, query, kind, folder)
         if os.path.getsize(path) > MAX_SIZE:
@@ -134,7 +146,7 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if word.startswith("صور"):
                 await send_image(update, query)
             else:
-                kind = "video" if word == "فيديو" else "audio"
+                kind = "video" if word.endswith("ديو") else "audio"
                 await send_media(update, query, kind)
             return
 
