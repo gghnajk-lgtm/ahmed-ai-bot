@@ -20,19 +20,15 @@ TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 URL = ("https://generativelanguage.googleapis.com/v1beta/"
        "models/gemini-flash-lite-latest:generateContent")
-SYSTEM = (
-    "اسمك سيلي، ومطورك أحمد. إنت في المحادثة دي بترد بكتابة بس. "
-    "ممنوع تقول إنك بعت أغنية أو صورة أو فيديو أو رابط. "
-    "لو حد طلبهم، قوله يكتب: هاتلي أغنية أو صورة أو فيديو وبعدها الاسم."
-)
+SYSTEM = """اسمك سيلي، ومطورك أحمد.
+لو المستخدم طالب يسمع أو يشوف حاجة (أغنية أو فيديو أو صورة)، بأي صيغة أو لهجة أو غلط إملائي، رد بسطر واحد فقط:
+AUDIO: اسم الأغنية والمغني
+VIDEO: وصف الفيديو أو رابطه
+IMAGE: short English image search query
+من غير أي كلام زيادة، حتى لو رديت قبل كده بطريقة تانية.
+في أي طلب تاني نفذه بالكتابة، وماتقولش إنك عملت حاجة ماتقدرش تعملها."""
+COMMAND = re.compile(r"(AUDIO|VIDEO|IMAGE):\s*(.+)")
 MAX_SIZE = 49 * 1024 * 1024  # حد تيليجرام للبوتات
-
-REQUEST = re.compile(
-    r"^\s*(?:(?:ممكن|لو سمحت|يا سيلي)\s+)*"
-    r"(?:(?:هات|جيب|ابعت|اعمل|وريني|شغل|عايز|عاوز|اريد|أريد)(?:\s?ل[يى])?\s+)?"
-    r"([أا]غني\w*|[أا]غاني|[فڤ]ي?ديو|صور[ةهت]?)\s+(.+)",
-    re.DOTALL,
-)
 
 
 async def ask_gemini(contents):
@@ -50,7 +46,7 @@ async def ask_gemini(contents):
     answer = "".join(p.get("text", "") for p in parts)
     if not answer:
         raise ValueError("empty answer")
-    return answer
+    return answer.strip()
 
 
 def find_video(query):
@@ -61,21 +57,15 @@ def find_video(query):
     return video.get("title", query), video["url"]
 
 
-def download(query, kind, folder):
+def download(query, folder):
     options = {
         "outtmpl": os.path.join(folder, "%(id)s.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
         "max_filesize": MAX_SIZE,
+        "format": "bestaudio[ext=mp3]/bestaudio[ext=m4a]/best[height<=480]/best",
     }
-    if kind == "audio":
-        source = "scsearch1:"  # ساوند كلاود
-        options["format"] = "bestaudio[ext=mp3]/bestaudio[ext=m4a]/bestaudio"
-    else:
-        source = ""  # رابط فيديو مباشر
-        options["format"] = "best[ext=mp4][height<=480]/best"
-    if query.startswith("http"):
-        source = ""
+    source = "" if query.startswith("http") else "scsearch1:"
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(source + query, download=True)
     if "entries" in info:
@@ -88,17 +78,15 @@ def download(query, kind, folder):
 
 async def send_media(update, query, kind):
     await update.message.reply_text("ثواني، بجيبهالك...")
-    if kind == "video" and not query.startswith("http"):
+    is_link = query.startswith("http")
+    if kind == "VIDEO" and not is_link:
         title, link = await asyncio.to_thread(find_video, query)
         await update.message.reply_text(title + "\n" + link)
         return
     with tempfile.TemporaryDirectory() as folder:
-        path, title = await asyncio.to_thread(download, query, kind, folder)
-        if os.path.getsize(path) > MAX_SIZE:
-            await update.message.reply_text("الملف أكبر من 50 ميجا.")
-            return
+        path, title = await asyncio.to_thread(download, query, folder)
         with open(path, "rb") as file:
-            if kind == "audio":
+            if kind == "AUDIO":
                 await update.message.reply_audio(
                     file, title=title, write_timeout=120)
             else:
@@ -107,15 +95,12 @@ async def send_media(update, query, kind):
 
 
 async def send_image(update, query):
-    english = await ask_gemini([{"role": "user", "parts": [{"text":
-        "Translate to a short English image search query. "
-        "Reply with the query only: " + query}]}])
     headers = {"User-Agent": "SiliBot/1.0"}
     async with httpx.AsyncClient(
             timeout=30, headers=headers, follow_redirects=True) as client:
         r = await client.get(
             "https://api.openverse.org/v1/images/",
-            params={"q": english.strip(), "page_size": 5},
+            params={"q": query, "page_size": 5},
         )
         r.raise_for_status()
         for item in r.json()["results"]:
@@ -140,21 +125,21 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     await update.message.chat.send_action("typing")
     try:
-        match = REQUEST.match(text)
-        if match:
-            word, query = match.group(1), match.group(2).strip()
-            if word.startswith("صور"):
-                await send_image(update, query)
-            else:
-                kind = "video" if word.endswith("ديو") else "audio"
-                await send_media(update, query, kind)
-            return
-
         history = context.user_data.get("history", [])
         history = history + [{"role": "user", "parts": [{"text": text}]}]
         answer = await ask_gemini(history)
         history.append({"role": "model", "parts": [{"text": answer}]})
         context.user_data["history"] = history[-20:]
+
+        match = COMMAND.match(answer)
+        if match:
+            kind, query = match.group(1), match.group(2).strip()
+            if kind == "IMAGE":
+                await send_image(update, query)
+            else:
+                await send_media(update, query, kind)
+            return
+
         for i in range(0, len(answer), 4000):
             await update.message.reply_text(answer[i:i + 4000])
     except Exception as e:
