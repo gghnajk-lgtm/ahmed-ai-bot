@@ -1,5 +1,6 @@
 
 import asyncio
+import base64
 import glob
 import logging
 import os
@@ -33,18 +34,20 @@ WELCOME = """✦━━━━━━━━━━━━━━✦
 🎧 الأغاني
 🎬 روابط الفيديوهات
 🖼 الصور
+📸 حل الأسئلة من الصور
 🧠 إجابات لأسئلتك
 
 اطلب وأنا في خدمتك ✨
 👨‍💻 المطور: أحمد @Z_i_P8"""
 SYSTEM = """اسمك سيلي، ومطورك أحمد، ويوزره @Z_i_P8.
-أسلوبك فخم وراقي ومحترم، بعبارات زي "بكل سرور" و"تحت أمرك"، ومعاه رموز قليلة زي ✨ 👑 💎. خليك مختصر.
+أسلوبك فخم وراقي ومحترم، ومعاه رموز قليلة زي ✨ 👑 💎. خليك مختصر.
 لو حد سأل عن المطور، قول: أحمد @Z_i_P8.
+لو المستخدم بعت صورة، اقرأها وجاوب على سؤاله بالكتابة مع شرح قصير. ولو حاجة مش واضحة قول كده وماتخمنش.
 لو المستخدم طالب يسمع أو يشوف حاجة (أغنية أو فيديو أو صورة)، بأي صيغة أو لهجة أو غلط إملائي، رد بسطر واحد فقط:
 AUDIO: اسم الأغنية والمغني
 VIDEO: وصف الفيديو أو رابطه
 IMAGE: short English image search query
-من غير أي كلام أو رموز زيادة، حتى لو رديت قبل كده بطريقة تانية.
+من غير أي كلام أو رموز زيادة.
 في أي طلب تاني نفذه بالكتابة، وماتقولش إنك عملت حاجة ماتقدرش تعملها."""
 COMMAND = re.compile(r"(AUDIO|VIDEO|IMAGE):\s*(.+)")
 MAX_SIZE = 49 * 1024 * 1024  # حد تيليجرام للبوتات
@@ -148,36 +151,61 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logging.warning("Welcome photo failed: %r", e)
 
 
+async def respond(update, context, parts):
+    history = context.user_data.get("history", [])
+    history = history + [{"role": "user", "parts": parts}]
+    answer = await ask_gemini(history)
+    history.append({"role": "model", "parts": [{"text": answer}]})
+    context.user_data["history"] = history[-20:]
+
+    match = COMMAND.match(answer)
+    if match:
+        kind, query = match.group(1), match.group(2).strip()
+        if kind == "IMAGE":
+            await send_image(update, query)
+        else:
+            await send_media(update, query, kind)
+        return
+
+    for i in range(0, len(answer), 4000):
+        await update.message.reply_text(answer[i:i + 4000])
+
+
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text
     await update.message.chat.send_action("typing")
     try:
-        history = context.user_data.get("history", [])
-        history = history + [{"role": "user", "parts": [{"text": text}]}]
-        answer = await ask_gemini(history)
-        history.append({"role": "model", "parts": [{"text": answer}]})
-        context.user_data["history"] = history[-20:]
-
-        match = COMMAND.match(answer)
-        if match:
-            kind, query = match.group(1), match.group(2).strip()
-            if kind == "IMAGE":
-                await send_image(update, query)
-            else:
-                await send_media(update, query, kind)
-            return
-
-        for i in range(0, len(answer), 4000):
-            await update.message.reply_text(answer[i:i + 4000])
+        await respond(update, context, [{"text": update.message.text}])
     except Exception as e:
         logging.error("Error: %r", e)
         await update.message.reply_text("⚠️ أعتذر منك، حصل خطأ. جرّب مرة تانية 🙏")
+
+
+async def photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.chat.send_action("typing")
+    try:
+        file = await update.message.photo[-1].get_file()
+        data = await file.download_as_bytearray()
+        # نحتفظ بآخر صورة بس عشان الذاكرة
+        for turn in context.user_data.get("history", []):
+            turn["parts"] = [p for p in turn["parts"] if "text" in p]
+        question = update.message.caption or "جاوب على السؤال اللي في الصورة."
+        await respond(update, context, [
+            {"text": question},
+            {"inline_data": {
+                "mime_type": "image/jpeg",
+                "data": base64.b64encode(data).decode(),
+            }},
+        ])
+    except Exception as e:
+        logging.error("Photo error: %r", e)
+        await update.message.reply_text("⚠️ ما قدرت أقرأ الصورة، جرّب تاني 🙏")
 
 
 def main():
     app = Application.builder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
+    app.add_handler(MessageHandler(filters.PHOTO, photo))
     print("Bot is running")
     app.run_polling()
 
