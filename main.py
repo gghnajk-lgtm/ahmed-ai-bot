@@ -20,7 +20,9 @@ TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 URL = ("https://generativelanguage.googleapis.com/v1beta/"
        "models/gemini-flash-lite-latest:generateContent")
-SYSTEM = """اسمك سيلي، ومطورك أحمد.
+WELCOME = "أهلاً، أنا سيلي، مطوّر عشان خدمتك من خلال أحمد.\nحساب المطور: @Z_i_P8"
+SYSTEM = """اسمك سيلي، ومطورك أحمد، وحسابه على تيليجرام @Z_i_P8.
+لو حد سأل عن المطور أو حسابه، اديله الحساب ده.
 لو المستخدم طالب يسمع أو يشوف حاجة (أغنية أو فيديو أو صورة)، بأي صيغة أو لهجة أو غلط إملائي، رد بسطر واحد فقط:
 AUDIO: اسم الأغنية والمغني
 VIDEO: وصف الفيديو أو رابطه
@@ -118,7 +120,7 @@ async def send_image(update, query):
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
-    await update.message.reply_text("أهلاً، أنا سيلي، مطوري أحمد.")
+    await update.message.reply_text(WELCOME)
 
 
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
