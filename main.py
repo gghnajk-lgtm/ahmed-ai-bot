@@ -20,12 +20,16 @@ TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 URL = ("https://generativelanguage.googleapis.com/v1beta/"
        "models/gemini-flash-lite-latest:generateContent")
-SYSTEM = "اسمك سيلي، ومطورك أحمد."
+SYSTEM = (
+    "اسمك سيلي، ومطورك أحمد. البوت يقدر يبعت صور وأغاني وفيديوهات. "
+    "لو حد طلب منهم حاجة، قوله يكتب: هاتلي صورة أو أغنية أو فيديو وبعدها الاسم."
+)
 MAX_SIZE = 49 * 1024 * 1024  # حد تيليجرام للبوتات
 
 REQUEST = re.compile(
-    r"^\s*(?:هات(?:\s?ل[يى])?|جيب\s?ل[يى]|ابعت\s?ل[يى])\s+"
-    r"([أا]غني[ةه]|صوت|فيديو|صور[ةه]?)\s+(.+)",
+    r"^\s*(?:(?:ممكن|لو سمحت|يا سيلي)\s+)*"
+    r"(?:(?:هات|جيب|ابعت|اعمل|وريني|عايز|عاوز|اريد|أريد)(?:\s?ل[يى])?\s+)?"
+    r"([أا]غني[ةه]|فيديو|صور[ةه]?)\s+(.+)",
     re.DOTALL,
 )
 
